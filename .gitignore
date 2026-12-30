@@ -1,0 +1,8 @@
+node_modules/
+dist/
+release-check/
+*.zip
+*.jpg
+SoundMotion.html
+.wrangler/
+.env*
