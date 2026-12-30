@@ -4,7 +4,7 @@ const path = require('node:path')
 const output = path.join(__dirname, 'dist')
 const vision = 'node_modules/@mediapipe/tasks-vision'
 fs.mkdirSync(output, { recursive: true })
-for (const file of ['index.html', 'style.css', 'experience.js', 'sound.js', 'pose.task', 'hand.task']) {
+for (const file of ['index.html', 'style.css', 'experience.js', 'mapping.js', 'touch.js', 'sound.js', 'pose.task', 'hand.task']) {
   fs.copyFileSync(path.join(__dirname, file), path.join(output, file))
 }
 

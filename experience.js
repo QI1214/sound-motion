@@ -136,6 +136,7 @@ function suggest() {
     .sort((a, b) => Number(!!b.why) - Number(!!a.why) || b.total - a.total)
 }
 function mapping() {
+  if (panel.open) panel.close()
   change('map')
   let list = suggest()
   ui.innerHTML =
@@ -152,8 +153,10 @@ function mapping() {
        `<article><canvas width="240" height="104" data-example="${k}"></canvas><h2>你的${kinds[k]}</h2><small>${distribution}</small><p>${why ? count + ' 个时段' + why : '试一试这段动作能发出什么声音'}</p>${mainBtn('听听它的声音', 'tryRule(' + k + ')')}${btn(clips[clip]+' · '+stamp(t),'review(history.find(x=>x.id==='+recordId+'));focusAt('+t+')','plain')}</article>`,
    )
    .join('')}</div>
- <details ${list.length ? '' : 'open'}><summary>探索更多动作</summary>${kinds.map((name, k) => btn(name, 'tryRule(' + k + ')')).join(' ')}</details>
- ${library()}${btn('重新感知', "choose('listen')", 'plain')}</section>`
+ ${touchCards()}
+ <details ${list.length ? '' : 'open'}><summary>原有动作与体感映射</summary>${kinds.map((name, k) => btn(name, 'tryRule(' + k + ')')).join(' ')}</details>
+ <h3>我的乐器 · ${escText(instrumentName)}</h3>
+ ${library()}<div class="row">${btn('命名并存为一套','nameInstrument()')}${btn('新建空白套组','newInstrument()')}${btn('切换档案套组','archive(1)')}${btn('重新感知', "choose('listen')", 'plain')}</div></section>`
   drawSamples(list)
 }
 function drawSamples(list) {
@@ -260,8 +263,8 @@ function tryRule(k) {
   let a = suggest().find((a) => a.k === k)
   candidate = {
     ...ruleFor(k),
-    ...structuredClone(rules.find((r) => r.k === k)),
-    example: a?.points || rules.find((r) => r.k === k)?.example || [],
+    ...structuredClone(rules.find((r) => r.k === k && r.version!==2)),
+    example: a?.points || rules.find((r) => r.k === k && r.version!==2)?.example || [],
     source: a?.why || '自主选择',
     confirmed: false,
   }
@@ -272,6 +275,7 @@ function tryRule(k) {
   } else trial()
 }
 function trial() {
+  if (candidate.version===2) return trialTouch()
   change('trial')
   origin = audio.currentTime
   let r = candidate
@@ -425,7 +429,7 @@ function keep() {
     })
   }
   candidate.sample = candidate.example.map((p) => [p.x, p.y]).slice(-120)
-  rules = rules.filter((r) => r.k !== candidate.k).concat(candidate)
+  rules = rules.filter((r) => ruleIdentity(r)!==ruleIdentity(candidate)).concat(candidate)
   syncDraft(candidate)
   saveRules()
   if (draft) startPlaying()
@@ -503,8 +507,8 @@ function archive(tab = 0) {
         return (
           '<article>' +
           day +
-          ' · ' +
-          r.rules.map((a) => kinds[a.k]).join('、') +
+          ' · ' + escText(r.name || '历史乐器') + ' · ' +
+          r.rules.map((a) => escText(ruleLabel(a))).join('、') +
           btn('恢复版本', 'restore(' + i + ')') +
           erase +
           '</article>'
@@ -580,7 +584,7 @@ function relations(r, list) {
 }
 function syncDraft(rule) {
   if (!draft) return
-  draft.work.rules = draft.work.rules.filter((r) => r.k !== rule.k).concat(structuredClone(rule))
+  draft.work.rules = draft.work.rules.filter((r) => ruleIdentity(r)!==ruleIdentity(rule)).concat(structuredClone(rule))
 }
 function studioPause() {
   if (recording && playing) endContacts()
@@ -594,14 +598,8 @@ function showRules(i) {
         .map(
           (r) =>
             '<article>' +
-            kinds[r.k] +
-            ' → ' +
-            tones[r.v] +
-            ' · ' +
-            inputs[r.input] +
-            ' → ' +
-            outputs[r.output] +
-            (r.reverse ? ' ↘' : ' ↗') +
+            escText(ruleLabel(r)) + (r.enabled===false?' · 已停用':'') +
+            (r.version===2 ? ' · '+escText(r.source||'手动建立') : ' · '+inputs[r.input]+' → '+outputs[r.output]+(r.reverse?' ↘':' ↗')) +
             '</article>',
         )
         .join(''),

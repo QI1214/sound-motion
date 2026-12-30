@@ -20,7 +20,7 @@ http
   .createServer((req, res) => {
     const file = new URL(req.url, 'http://localhost').pathname.slice(1) || 'index.html'
     if (
-      !/^(index\.html|style\.css|experience\.js|app\.js|sound\.js|(pose|hand)\.task|node_modules\/@mediapipe\/tasks-vision\/(vision_bundle\.mjs|wasm\/[\w.]+))$/.test(
+      !/^(index\.html|style\.css|experience\.js|mapping\.js|touch\.js|app\.js|sound\.js|(pose|hand)\.task|node_modules\/@mediapipe\/tasks-vision\/(vision_bundle\.mjs|wasm\/[\w.]+))$/.test(
         file,
       ) ||
       !fs.existsSync(path.join(__dirname, file))

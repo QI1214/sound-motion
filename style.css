@@ -964,3 +964,9 @@ input[type=range]{min-height:32px}
 }
 @media(max-height:520px){.prepare .hint{top:24%;font-size:18px}.prepare .controls{bottom:9%}}
 
+.touch-lab{margin-block:1.25rem;padding:clamp(10px,3vw,22px);background:#a9e9df0c;border:1px solid #a9e9df3b;border-radius:20px}
+.touch-lab .picks{margin-top:12px}.touch-lab h3{margin-block:6px}.touch-lab .picks:empty{display:none}
+.touch-settings label{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-block:8px}
+.touch-settings select{max-width:100%;white-space:normal}.touch-settings details{padding-block:8px}
+.touch-settings #touchControls p{font-size:.9rem}
+

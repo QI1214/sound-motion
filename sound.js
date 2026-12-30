@@ -123,7 +123,7 @@ function scheduleNote(context, bus, map, n, t) {
     osc.frequency.value = n.f
     osc.start(t)
     voice = { osc, level, pan, filter, wet }
-    if (hit) osc.stop(t + 0.5 + 2 * (n.tail || 0.04))
+    if (hit) osc.stop(t + (n.life == null ? 0.5 + 2 * (n.tail || 0.04) : n.life + .09))
     else map.set(key, voice)
     if (context === audio) {
       osc.level=level
@@ -143,7 +143,7 @@ function scheduleNote(context, bus, map, n, t) {
   level.gain.setTargetAtTime((n.gain ?? 1) * (hit ? 0.32 : 0.115), t, hit ? 0.003 : 0.035)
   if (hit) {
     if (n.v === 1) osc.frequency.exponentialRampToValueAtTime(n.f * 0.32, t + 0.09)
-    level.gain.setTargetAtTime(0, t + 0.018, voice.tail + [0.04, 0.015, 0.09, 0.14, 0.21][n.v])
+    level.gain.setTargetAtTime(0, t + (n.life ?? .018), n.life == null ? voice.tail + [0.04, 0.015, 0.09, 0.14, 0.21][n.v] : .015)
   }
 }
 function playNote(n) {

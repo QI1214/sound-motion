@@ -4,6 +4,7 @@
   "scripts": {
     "start": "node server.cjs",
     "test": "node acceptance.cjs",
+    "test:touch": "node touch-acceptance.cjs",
     "build": "node build.cjs",
     "build:pages": "node pages.cjs"
   },

@@ -75,7 +75,9 @@ req.onsuccess = () => {
       if (item.type === 'sense')
         item.edit ??= { a: 0, b: item.duration, style: 0, color: '#abe8e0', alpha: 0.85 }
     }
-    rules = history.find((r) => r.type === 'rules')?.rules || []
+    const latest = history.find((r) => r.type === 'rules')
+    rules = latest?.rules || []
+    instrumentName = latest?.name || '当前乐器'
     if (page === 'archive') archive(activeTab)
     if (page === 'home') home()
   }
@@ -90,7 +92,7 @@ function save(r) {
     toast('设备存储不足，写入失败')
 }
 function saveRules() {
-  save({ type: 'rules', rules: structuredClone(rules) })
+  save({ type: 'rules', schema: 2, name: instrumentName, rules: structuredClone(rules) })
 }
 function toast(s) {
   $('notice').textContent = s
@@ -126,6 +128,7 @@ let roundId,
 function change(next) {
   if (page === 'create' && next === 'choose' && !quick) work.rules = structuredClone(instrument())
   demoPlaying = false
+  touchPreview = false
 
   if (next === 'home' || next === 'archive') {
     if (draft && (draft.dirty || draft.layer?.length)) {
@@ -155,6 +158,8 @@ function change(next) {
   if (page === 'listen' && record && !gap && !history.includes(record)) finish(false)
   gap = 0
   if (page === 'create' && recording && !draft) commit()
+  if (contacts.size || touchState.batch.length) endContacts()
+  touchReset()
   if (page === 'create' && layers.length && dirty) saveWork()
   playing = recording = false
   pos = 0
@@ -388,6 +393,7 @@ function review(r) {
   seek(record.edit.a, true)
 }
 function seek(t, run) {
+  if (page==='create' && contacts.size) endContacts()
   stopSound()
   trails = []
   rings = []
@@ -458,7 +464,7 @@ function measure() {
   }
 }
 // Coordinates are relative to the canvas. Times are seconds on the audio clock.
-function input(id, op, x, y, src = 0, value = 0) {
+function input(id, op, x, y, src = 0, value = 0, meta = null) {
   if ((page === 'listen' && gap) || (page === 'create' && recording && !playing && op !== 'up')) return
   if (
     !['listen', 'trial', 'create'].includes(page) ||
@@ -466,6 +472,7 @@ function input(id, op, x, y, src = 0, value = 0) {
     panel.open
   )
     return
+  if (page==='trial' && candidate?.version===2 && op==='down' && touchPreview) refreshTouchTrial()
   let t = page === 'listen' ? Math.min(12, now()) : audio.currentTime - origin
   let c = contacts.get(id)
   if (op === 'down') {
@@ -479,7 +486,7 @@ function input(id, op, x, y, src = 0, value = 0) {
     d = Math.hypot(dx, dy),
     dt = t - c.t,
     dir = d ? Math.atan2(dy, dx) : c.dir
-  if (op === 'move' && d < 1.2 && src !== 10) return
+  if (op === 'move' && (src ? (d < 1.2 && src !== 10) : (d === 0 && !meta))) return
   let turn = c.path && d ? Math.atan2(Math.sin(dir - c.dir), Math.cos(dir - c.dir)) : 0
   c.angle += turn
   c.path += d
@@ -515,12 +522,15 @@ function input(id, op, x, y, src = 0, value = 0) {
   if (d) c.last = t
   lastMove = t
   Object.assign(c, { x, y, t, dir, speed: e.speed })
-  let m = measure()
+  if (!src) touchRead(e,c,meta)
+  let m = !src && measure()
   if (m) {
     if (op === 'down' || !group)
       group = { ...m, t, points: [...contacts.values()].map((p) => [p.x, p.y]) }
     let delta = m.dist - group.dist
-    Object.assign(e, m, { spread: delta / Math.max(0.01, t - group.t) })
+    const spreadStep = c.lastSpread ? (m.dist-c.lastSpread.dist)/Math.max(.001,t-c.lastSpread.t) : 0
+    c.lastSpread={dist:m.dist,t}
+    Object.assign(e, m, { spread: delta / Math.max(0.01, t - group.t), spreadStep })
     let vectors = [...contacts.values()].map((p, i) => [
       (p.x - group.points[i][0]) * W,
       (p.y - group.points[i][1]) * H,
@@ -561,7 +571,9 @@ function input(id, op, x, y, src = 0, value = 0) {
       }
     }
   }
+  if (!src) touchPerformance(e,c)
   if (op === 'up' || op === 'cancel') {
+    if (op === 'up' && !src && (c.pinch || c.touchPinch)) e.pinchRelease=true
     // Release once even if the last pointer event carries a nonzero delta.
     if (op === 'cancel' || c.held || e.kind !== 0) e.kind = undefined
     if (op === 'up' && !src && !c.pinch && !c.held && c.path < 14 / recognition && e.duration >= 0.36) {
@@ -571,12 +583,14 @@ function input(id, op, x, y, src = 0, value = 0) {
     for (let k of c.active) endVoice(c, k)
     contacts.delete(id)
     group = null
-    if (contacts.size < 2) contacts.forEach((p) => endVoice(p, 3))
+    if (contacts.size < 2) contacts.forEach((p) => { endVoice(p, 3); touchEnd(p,'spread') })
   }
   emit(e, c)
 }
 function endContacts() {
   for (let p of [...contacts.values()]) input(p.id, 'up', p.x, p.y, p.src)
+  if (audio && touchState.batch.length) touchFlush(true)
+  for (const p of contacts.values()) touchEnd(p)
   contacts.clear()
   group = null
 }
@@ -629,7 +643,8 @@ function emit(e, c) {
       ? e.kind === candidate.k
         ? candidate
         : null
-      : instrument().find((a) => a.k === e.kind)
+      : instrument().find((a) => a.k === e.kind && a.version!==2 && a.enabled!==false)
+  if (r?.version===2 || (!e.src && touchActive().some(a=>a.k===e.kind || ([1,4].includes(e.kind) && a.touch==='draw') || (e.kind===2&&a.touch==='tap') || (a.touch==='tap'&&a.controls.entry&&c.tapSent)))) return
   if (!r) {
     if (page === 'create' && $('missing'))
       $('missing').innerHTML = btn('为' + kinds[e.kind] + '添加声音', 'tryRule(' + e.kind + ')')
@@ -653,10 +668,10 @@ function emit(e, c) {
 function endVoice(c, k) {
   if (c.active.delete(k)) soundEvent({ id: c.id + '-' + k, action: 'end', x: c.x, y: c.y })
 }
-function soundEvent(n) {
+function soundEvent(n, at) {
   if (recording) {
-    n.t = Math.max(0, now())
-    if (loop && snap && n.action === 'hit') n.t = Math.min(7.75, Math.round(n.t * 4) / 4)
+    n.t = Math.max(0, at ?? now())
+    if (loop && snap && n.action === 'hit' && (!n.id.startsWith('touch-') || n.k===0)) n.t = Math.min(7.75, Math.round(n.t * 4) / 4)
     if (loop) n.t = Math.max(0, Math.min(7.999, n.t))
     if (n.action === 'move' && layer.length) {
       const prev = layer.at(-1)
@@ -686,24 +701,25 @@ function pointer(e, op) {
   }
   if (e.shiftKey && e.pointerType === 'mouse' && op === 'down') input(-1, 'down', 1 - x, 1 - y)
   if (contacts.has(-1)) input(-1, op, 1 - x, 1 - y)
-  input(e.pointerId, op, x, y)
+  input(e.pointerId, op, x, y, 0, 0, e)
 }
 canvas.onpointerdown = (e) => pointer(e, 'down')
 canvas.onpointermove = (e) => pointer(e, 'move')
 canvas.onpointerup = (e) => pointer(e, 'up')
 canvas.onpointercancel = (e) => pointer(e, 'cancel')
+canvas.onlostpointercapture = (e) => { if (contacts.has(e.pointerId)) pointer(e,'cancel') }
 // Count distinct musical windows, so a dense pointer stream cannot vote repeatedly.
 
 function library() {
   return rules
     .map(
-      ({ k, v }, i) =>
-        `<article class="row"><canvas width="60" height="40" data-k="${k}"></canvas>${kinds[k]} · ${tones[v]}${btn('修改', 'tryRule(' + k + ')')}${btn('删除', 'removeRule(' + i + ')', 'plain')}</article>`,
+      (r, i) =>
+        `<article class="row"><canvas width="60" height="40" data-k="${r.k}"></canvas>${escText(ruleLabel(r))}${r.enabled===false?' · 已停用':''}${r.version===2?`<small>${escText(r.source||'手动建立')}</small>`:''}${btn('修改', r.version===2?`tryTouch('${r.touch}',-1,true)`:`tryRule(${r.k})`)}${btn(r.enabled===false?'启用':'停用',`togglePersonalRule(${i})`,'plain')}${btn('删除', `removeRule(${i})`, 'plain')}</article>`,
     )
     .join('')
 }
 function removeRule(i) {
-  if (draft) draft.work.rules = draft.work.rules.filter((r) => r.k !== rules[i].k)
+  if (draft) draft.work.rules = draft.work.rules.filter((r) => ruleIdentity(r) !== ruleIdentity(rules[i]))
   rules.splice(i, 1)
   saveRules()
   mapping()
@@ -716,7 +732,7 @@ let work = {},
 function compose() {
   change('create')
   dirty = false
-  work = { rules: structuredClone(quick ? [0, 1, 2, 3, 4].map(ruleFor) : rules) }
+  work = { rules: structuredClone(quick ? ['tap','draw','spread'].map(type=>({...touchRule(type),confirmed:true,source:'快速体验临时规则'})) : rules) }
   loop = true
   origin = audio.currentTime
   layers = []
@@ -733,7 +749,7 @@ function drawStudio() {
     hint('这一刻，音乐由你开始。') +
     `<div class="dock"><div class="row" id="missing"></div><small>我的乐器 · ${
       instrument()
-        .map((r) => kinds[r.k])
+        .filter(r=>r.enabled!==false).map((r) => r.version===2?touchNames[r.touch]:kinds[r.k])
         .join('、') || '添加动作'
     }</small>
  <div class="row">${btn('动作库', 'lib()')}${mainBtn(recording ? '完成' : '● 录制', 'rec()')}${recording ? btn(playing ? '暂停' : '继续', 'studioPause()') : btn(playing ? '暂停' : '回放', 'playWork()')}<span id="time"></span>${btn('图层 ' + layers.length, 'layerView()')}${btn('保存作品', 'saveWork()')}${btn('设置', 'settings()')}</div></div><aside hidden id="libraryPanel"></aside>`
@@ -823,10 +839,8 @@ function lib() {
           '<article><canvas width="90" height="44" data-k="' +
           r.k +
           '"></canvas>' +
-          kinds[r.k] +
-          ' · ' +
-          tones[r.v] +
-          btn('调整', 'tryRule(' + r.k + ')') +
+          escText(ruleLabel(r)) + (r.enabled===false?' · 已停用':'') +
+          btn('调整', r.version===2?`tryTouch('${r.touch}',-1,true)`:`tryRule(${r.k})`) +
           '</article>',
       )
       .join('') +
@@ -846,8 +860,9 @@ function commit() {
   if (!recording) return
   endContacts()
   recording = false
+  let time=now()
   if (layer.length) {
-    work.duration = Math.max(work.duration || 0, now(), layer.at(-1).t + 0.01)
+    work.duration = Math.max(work.duration || 0, time, ...layer.slice(-8).map(e=>e.t+.01))
     layers.push(layer)
     dirty = true
   }
@@ -911,39 +926,12 @@ async function receive(file) {
   if (!file) return
   try {
     let list = JSON.parse(await file.text())
-    if (
-      !Array.isArray(list) ||
-      !list.length ||
-      list.length > 11 ||
-      new Set(list.map((r) => r.k)).size !== list.length ||
-      !list.every(
-        ({ k, v, s }) =>
-          Number.isInteger(k) &&
-          kinds[k] &&
-          Number.isInteger(v) &&
-          tones[v] &&
-          typeof s === 'number' &&
-          s >= 0.3 &&
-          s <= 2,
-      )
-    )
-      throw Error()
+    if (!Array.isArray(list) || !list.length || list.length > 24) throw Error()
+    const imported = list.map(touchImport)
+    const ids = new Set(imported.map(ruleIdentity))
+    if (ids.size !== imported.length) throw Error('duplicate')
     if (confirm('使用这份映射？当前规则可从档案恢复。')) {
-      rules = list.map(({ k, v, s, input, output, reverse, min, max, low, high }) => {
-        let r = { ...ruleFor(k), v, s, confirmed: true, source: '导入' }
-        if (
-          Object.hasOwn(inputs, input) &&
-          Object.hasOwn(outputs, output) &&
-          [min, max, low, high].every(Number.isFinite) &&
-          min >= 0 &&
-          max > min &&
-          low >= 0 &&
-          high <= 1 &&
-          high > low
-        )
-          Object.assign(r, { input, output, reverse: !!reverse, min, max, low, high })
-        return r
-      })
+      rules = imported
       saveRules()
       mapping()
     }
@@ -957,7 +945,9 @@ function exportData(i) {
   download({ clip, mode, duration, data, edit }, '匿名动作')
 }
 function restore(i) {
+  instrumentName = history[i].name || '当前乐器'
   rules = structuredClone(history[i].rules)
+  if (draft) draft.work.rules=structuredClone(rules)
   saveRules()
   mapping()
 }
@@ -967,7 +957,7 @@ function openWork(i) {
   mode = 0
   compose()
   work = structuredClone(history[i])
-  work.rules = (work.rules||[]).map(rule=>({...ruleFor(rule.k),...rule}))
+  work.rules = (work.rules||[]).map(rule=>rule.version===2 ? touchImport(rule) : ({...ruleFor(rule.k),...rule}))
   work.rules ??= []
   layers = work.layers
   loop = work.loop ?? true
@@ -981,7 +971,10 @@ function del(i) {
   if (db) db.transaction('archive', 'readwrite').objectStore('archive').delete(r.id)
   if (r === record)
     record = history.find((x) => x.type === 'sense' && x.sessionId === r.sessionId) || null
-  if (r.type === 'rules') rules = structuredClone(history.find((x) => x.type === 'rules')?.rules || [])
+  if (r.type === 'rules') {
+    const latest=history.find(x=>x.type==='rules')
+    rules=structuredClone(latest?.rules||[]);instrumentName=latest?.name||'当前乐器'
+  }
   archive(activeTab)
 }
 function compare(i) {
@@ -1357,7 +1350,8 @@ function visual(e) {
   )
     rings.push(e)
 
-  trails.push(e)
+  if (e.turn) rings.push(e)
+  if (e.op==='down' || e.op==='up' || e.op==='cancel' || e.action || e.kind!=null || e.moving!==false) trails.push(e)
 }
 function drawField(t) {
   let listening = page === 'listen',
@@ -1396,7 +1390,7 @@ function drawField(t) {
         dy = (a.y * (1 - blend) + b.y * blend) * H - p.y
       let dist = Math.hypot(dx, dy)
       if (dist < 150 || a.pinch || (mode && page !== 'home')) {
-        let f = (dist < 9 ? -0.027 : a.pinch && a.spread > 0 ? -0.009 : 0.012) * (listening ? 0.45 : 1)
+        let f = (dist < 9 ? -0.027 : a.pinch && a.spread > 0 ? -0.009 : 0.012) * (listening ? 0.45 : 1) * (!a.src && a.touchMotion!==undefined && audio && (listening?now():audio.currentTime-origin)-a.touchMotion>.24 ? .35 : 1)
         if (a.src === 8) {
           p.vx += (a.x - 0.5) * 2
           p.vy += (a.y - 0.5) * 2
@@ -1470,6 +1464,7 @@ function frame(t) {
   requestAnimationFrame(frame)
   ctx.clearRect(0, 0, W, H)
   if (['home', 'choose', 'prepare', 'map', 'archive'].includes(page)) backdrop(t * 0.001)
+  if (['trial','create'].includes(page)) touchTick()
   camera(t)
   dust = dust.filter((d) => t - d.born < 900)
   for (let d of dust) {
