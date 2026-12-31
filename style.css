@@ -970,3 +970,15 @@ input[type=range]{min-height:32px}
 .touch-settings select{max-width:100%;white-space:normal}.touch-settings details{padding-block:8px}
 .touch-settings #touchControls p{font-size:.9rem}
 
+
+body {background:radial-gradient(ellipse at 66% 54%,#42396180,transparent 62%),linear-gradient(145deg,#111b32,#1a2040 65%,#101729)}
+body.listen {background:radial-gradient(ellipse at center,#233656,#10192d)}
+.demo {background:#ccfff4;box-shadow:0 0 8px #affff8,0 0 22px #55dbff;outline:2px solid #b2fff1;outline-offset:4px}
+article canvas {background:radial-gradient(ellipse,#193956,#101e36);border:1px solid #9ed5ff55;border-radius:14px}
+.archiveIntro {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:18px 0;border-bottom:1px solid #92e8dd55}
+.archiveIntro strong {font-size:22px;color:#b1f7ea}
+.trackName {position:absolute;top:18%;width:100%;text-align:center;overflow-wrap:anywhere;color:#b5f9eb}
+#selection {margin:6px auto;font-size:14px;overflow-wrap:anywhere;max-width:80vw}
+dialog input {max-width:100%}
+button:focus-visible {outline:3px solid #affff1;outline-offset:3px}
+@media(max-width:640px){body.choose .center{max-height:78dvh;overflow:auto}body.review .clips{overflow:auto;max-width:96vw}body.review .clips small{display:none}}

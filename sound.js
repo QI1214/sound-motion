@@ -64,7 +64,18 @@ function synth(freq, tone, start, len, offset = 0) {
   }
   return { osc, g }
 }
-function music(index, pos) {
+function music(index, pos, track) {
+  if (track?.channels) {
+    const buffer = audio.createBuffer(track.channels.length, track.channels[0].length, track.rate)
+    track.channels.forEach((channel,i)=>buffer.copyToChannel(channel,i))
+    const source = audio.createBufferSource()
+    source.buffer = buffer
+    source.connect(master)
+    sources.push(source)
+    source.start(0, pos)
+    return
+  }
+  if (track) return
   for (let [id, t, f, v, d] of score)
     if (id === index && t + d > pos)
       synth(f, v, audio.currentTime + Math.max(0, t - pos), d, Math.max(0, pos - t))

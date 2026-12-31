@@ -120,7 +120,7 @@ function suggest() {
       let support = group.find((a) => evidence(a) === why) || group[0]
       const byClip = new Map()
       for (let a of group) byClip.set(a.r.clip,(byClip.get(a.r.clip)||0)+1)
-      const distribution = [...byClip].map(([i,n])=>clips[i]+' '+n+' 次').join(' · ')
+      const distribution = [...byClip].map(([i,n])=>(clips[i] || '自选音乐')+' '+n+' 次').join(' · ')
       return {
         k,
         count,
@@ -150,7 +150,7 @@ function mapping() {
    .slice(0, 3)
    .map(
      ({ k, total, count, why, clip, distribution, recordId, t }) =>
-       `<article><canvas width="240" height="104" data-example="${k}"></canvas><h2>你的${kinds[k]}</h2><small>${distribution}</small><p>${why ? count + ' 个时段' + why : '试一试这段动作能发出什么声音'}</p>${mainBtn('听听它的声音', 'tryRule(' + k + ')')}${btn(clips[clip]+' · '+stamp(t),'review(history.find(x=>x.id==='+recordId+'));focusAt('+t+')','plain')}</article>`,
+       `<article><canvas width="240" height="104" data-example="${k}"></canvas><h2>你的${kinds[k]}</h2><small>${distribution}</small><p>${why ? count + ' 个时段' + why : '试一试这段动作能发出什么声音'}</p>${mainBtn('听听它的声音', 'tryRule(' + k + ')')}${btn(clipTitle(history.find(x=>x.id===recordId))+' · '+stamp(t),'review(history.find(x=>x.id==='+recordId+'));focusAt('+t+')','plain')}</article>`,
    )
    .join('')}</div>
  ${touchCards()}
@@ -160,9 +160,24 @@ function mapping() {
   drawSamples(list)
 }
 function drawSamples(list) {
+  // Scale the gesture as a unit so a small movement stays legible in the preview.
+  function fitPreview(points) {
+    if (!points.length) return points
+    let left = 1, right = 0, top = 1, bottom = 0
+    for (const p of points) {
+      left = Math.min(left, p.x)
+      right = Math.max(right, p.x)
+      top = Math.min(top, p.y)
+      bottom = Math.max(bottom, p.y)
+    }
+    const scale = Math.min(6, 0.82 / Math.max(right-left, bottom-top, 0.01))
+    return points.map(p => ({
+      ...p, x: 0.5 + (p.x - (left+right)/2)*scale, y: 0.5 + (p.y - (top+bottom)/2)*scale,
+    }))
+  }
   const views = [...document.querySelectorAll('[data-example]')].map((el) => [
     el,
-    list.find((a) => a.k === +el.dataset.example).points,
+    fitPreview(list.find((a) => a.k === +el.dataset.example).points),
   ])
   function animate(t) {
     if (page !== 'map') return
@@ -482,6 +497,7 @@ function archive(tab = 0) {
   activeTab = tab
   change('archive')
   quick = false
+  const sessions = new Set(history.filter(x=>x.type==='sense').map(x=>x.sessionId || x.id))
   let seen = new Set()
   let content = history
     .map((r, i) => {
@@ -490,15 +506,15 @@ function archive(tab = 0) {
       let day = new Date(r.id).toLocaleString()
       if (tab === 0) {
         if (r.sessionId && seen.has(r.sessionId)) return ''
-        seen.add(r.sessionId)
+        seen.add(r.sessionId || r.id)
         return (
-          '<h3>' +
-          day +
+          '<h3>第 ' + (sessions.size - seen.size + 1) + ' 次感知 · ' +
+          new Date(Math.min(...collection(r).map(x=>x.id))).toLocaleString() + ' · ' + collection(r).length + ' 段' +
           '</h3>' +
           collection(r)
             .map((x) => {
               let j = history.indexOf(x)
-              return `<article><canvas width="180" height="82" data-id="${x.id}"></canvas><div>${clips[x.clip]} · ${modes[x.mode]} · ${[...new Set(actions(x).map((a) => kinds[a.k]))].join('、') || '静听'}<div class="row">${btn('回放', 'review(history[' + j + '])')}${btn('比较', 'compare(' + j + ')')}${btn('匿名导出', 'exportData(' + j + ')')}${btn('删除', 'del(' + j + ')', 'plain')}</div></div></article>`
+              return `<article><canvas width="180" height="82" data-id="${x.id}"></canvas><div>${clipTitle(x)} · ${modes[x.mode]} · ${[...new Set(actions(x).map((a) => kinds[a.k]))].join('、') || '静听'}<div class="row">${btn('回放', 'review(history[' + j + '])')}${btn('比较', 'compare(' + j + ')')}${btn('匿名导出', 'exportData(' + j + ')')}${btn('删除', 'del(' + j + ')', 'plain')}</div></div></article>`
             })
             .join('')
         )
@@ -519,6 +535,7 @@ function archive(tab = 0) {
   ui.innerHTML =
     header('我的感官档案') +
     `<section class="space"><div class="row">${['我的感知', '我的乐器', '我的作品'].map((label, j) => btn(label, 'archive(' + j + ')', tab === j ? 'active' : 'plain')).join('')}</div>
+ ${tab === 0 ? `<div class="archiveIntro"><div><strong>共 ${sessions.size} 次感知</strong><br><small>按建立时间归档 · 保存在当前浏览器</small></div>${mainBtn(sessions.size ? '再次建立感官档案' : '建立第一份感官档案', "choose('listen')")}</div>` : ''}
  ${tab === 1 ? library() + mainBtn('编辑个人映射', 'mapping()') + btn('导出映射', 'exchange()') + btn('导入映射', "$('file').click()") + '<input type="file" hidden id="file" onchange="receive(this.files[0])">' : ''}
  ${content || '<p>此处还没有记录</p>'}</section>`
   for (let el of ui.querySelectorAll('[data-work]')) {

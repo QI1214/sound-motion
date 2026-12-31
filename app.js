@@ -205,16 +205,56 @@ function choose(to) {
   let rec = Math.min(innerWidth, innerHeight) < 560 && window.DeviceOrientationEvent ? 2 : 0
   ui.innerHTML =
     header() +
-    `<div class="center"><h2>选择感知方式</h2><div class="modes">${modes.map((m, i) => btn(icon(['finger', 'air', 'space'][i]) + m + '<small>' + ['让手指在屏幕上自由活动。', '让身体自然地跟随音乐。', '轻轻转动手中的设备。'][i] + '</small><small>' + (i === 1 && !navigator.mediaDevices ? '摄像头不可用，可选指尖' : i === 2 && !window.DeviceOrientationEvent ? '方向传感器不可用' : i === rec ? '当前设备推荐' : '') + '</small>', 'enter(' + i + ')', i === rec ? 'active' : '')).join('')}</div>${to === 'listen' ? btn('自主选择音乐', 'pickClip()', 'plain') : btn('编辑个人映射', 'mapping()')}</div>`
+    `<div class="center"><h2>选择感知方式</h2><div class="modes">${modes.map((m, i) => btn(icon(['finger', 'air', 'space'][i]) + m + '<small>' + ['让手指在屏幕上自由活动。', '让身体自然地跟随音乐。', '轻轻转动手中的设备。'][i] + '</small><small>' + (i === 1 && !navigator.mediaDevices ? '摄像头不可用，可选指尖' : i === 2 && !window.DeviceOrientationEvent ? '方向传感器不可用' : i === rec ? '当前设备推荐' : '') + '</small>', 'enter(' + i + ')', i === rec ? 'active' : '')).join('')}</div>${to === 'listen' ? btn('自主选择音乐', 'pickClip()', 'primary') + '<p id=selection>默认 · 四段连听，每段 12 秒</p>' : btn('编辑个人映射', 'mapping()')}</div>`
+  selectedTrack = null
   queue = [0, 1, 2, 3]
 }
+let selectedTrack = null
+function selectTrack(indices, track = null) {
+  queue = indices
+  selectedTrack = track
+  $('selection').textContent = (track?.title || (indices.length === 4 ? '四段连听' : clips[indices[0]])) + ' · 请在上方选择感知方式'
+  panel.close()
+}
 function pickClip() {
-  popup(
-    '<h2>自主选择音乐</h2>' +
-      clips
-        .map((name, i) => btn(name, 'queue=[' + i + '];panel.close();toast(this.textContent)'))
-        .join(' '),
-  )
+  popup(`<h2>自主选择音乐</h2>
+    <p>内置片段 · 每段 12 秒</p>
+    <div class="row">${btn('四段连听','selectTrack([0,1,2,3])')}
+    ${clips.map((name,i)=>btn(name,'selectTrack(['+i+'])')).join('')}</div>
+    <h3>本地音乐</h3><p>选取开头 12 秒，音频片段随档案保存在此浏览器。</p>
+    <input type="file" accept="audio/*" onchange="loadTrack(this)">
+    <p id="loadStatus" role="status"></p>
+    <h3>跟随其他播放器</h3>
+    <p>在 QQ 音乐或网易云音乐中播放喜欢的歌，再回到这里记录 30 秒动作。回看时仅播放轨迹，音乐需自行控制。</p>
+    <input id="songTitle" maxlength="60" placeholder="歌曲名（选填）">
+    ${btn('使用外部播放','externalTrack()')}`)
+}
+function externalTrack() {
+  selectTrack([-2], {title:$('songTitle').value.trim() || '外部播放', seconds:30})
+}
+async function loadTrack(input) {
+  const file = input.files[0]
+  if (!file) return
+  const status = $('loadStatus')
+  status.textContent = '正在读取音频…'
+  input.disabled = true
+  try {
+    unlock()
+    const decoded = await audio.decodeAudioData(await file.arrayBuffer())
+    if (!panel.open || !input.isConnected) return
+    if (decoded.duration < 1) throw Error()
+    const length = Math.min(decoded.length, decoded.sampleRate * 12)
+    const channels = Array.from({length:Math.min(2,decoded.numberOfChannels)}, (_,i)=>decoded.getChannelData(i).slice(0,length))
+    selectTrack([-1], {title:file.name, seconds:length/decoded.sampleRate, channels, rate:decoded.sampleRate})
+  } catch {
+    status.textContent = '无法读取，请换用可播放的 MP3 或 WAV（至少 1 秒）'
+  } finally {
+    input.disabled = false
+    input.value = ''
+  }
+}
+function clipTitle(item = {}) {
+  return escText(item.track?.title || clips[item.clip] || '自选音乐')
 }
 function launch() {
   if (draft && target === 'create') {
@@ -224,7 +264,7 @@ function launch() {
   if (target === 'listen') {
     change('prepare')
     ui.innerHTML =
-      header(modes[mode]) +
+      header(modes[mode]) + (selectedTrack ? '<div class=trackName>' + escText(selectedTrack.title) + ' · ' + Math.ceil(selectedTrack.seconds) + ' 秒' + (queue[0] === -2 ? ' · 请先启动外部播放器' : '') + '</div>' : '') +
       hint('不用懂音乐，也不用会画画。<br>听着音乐，随自己的感觉就好。') +
       '<div class="controls">' +
       mainBtn('准备好了', 'beginRound()') +
@@ -267,13 +307,14 @@ function listen() {
     clip,
     mode,
     data: [],
-    duration: 12,
-    edit: { color: '#abe8e0', alpha: 0.85, style: 0, a: 0, b: 12 },
+    track: selectedTrack,
+    duration: selectedTrack?.seconds ?? 12,
+    edit: { color: '#abe8e0', alpha: 0.85, style: 0, a: 0, b: selectedTrack?.seconds ?? 12 },
   }
   ui.innerHTML =
     header('感知 ' + (queue.indexOf(clip) + 1) + ' / ' + queue.length, device()) +
     hint('不用懂音乐，也不用会画画。<br>听着音乐，随自己的感觉就好。') +
-    `<div class="bar">${btn('退出', 'home()')}${btn('重播', 'restart()')}<button class="primary" id="toggle" onclick="pause()">暂停</button><span id="time"></span>${btn('跳过', 'advance()')}${btn('提前结束', 'finish(true)')}${btn('可以怎么玩？', 'help()', 'plain')} ♪ ${volumeSlider()}</div>`
+    `<div class="bar">${btn('退出', 'leaveRound()')}${btn('重录本段', 'restart()')}<button class="primary" id="toggle" onclick="pause()">暂停</button><span id="time"></span>${queue.length > 1 ? btn('下一段', 'advance()') : ''}${btn('结束并回看', 'finish(true)')}${btn('可以怎么玩？', 'help()', 'plain')} ♪ ${volumeSlider()}</div>`
   pos = 0
   resume()
 }
@@ -289,7 +330,7 @@ function resume() {
     }
     for (let n of sustained.values()) playNote({ ...n, id: 'replay-' + n.id })
   }
-  if (page === 'listen' || page === 'review') music(record.clip, pos)
+  if (page === 'listen' || page === 'review') music(record.clip, pos, record.track)
   if ($('toggle')) $('toggle').textContent = '暂停'
 }
 function pause() {
@@ -329,8 +370,15 @@ function restart() {
     record.id = previous
   } else seek(raw ? 0 : record.edit.a, true)
 }
+function leaveRound() {
+  if (!gap && now() > 0.5) {
+    if (playing) pause()
+    popup('<h2>保留这段感知？</h2>' + mainBtn('保存并回看','panel.close();finish(true)') + btn('放弃本段','panel.close();home()'))
+  } else home()
+}
 function advance() {
   if (page !== 'listen') return
+  if (!gap && now() < 0.15) return toast('请先感知片刻再切换')
   if (!gap) finish(false)
   let next = queue[queue.indexOf(clip) + 1]
   if (next == null) return review(record)
@@ -348,12 +396,13 @@ function advance() {
   $('hint').textContent = '稍作停留，下一段即将开始'
 }
 function finish(open) {
+  if (open && !gap && now() < 0.15) return toast('请先感知片刻再保存')
   if (gap) {
     if (open) review(record)
     return
   }
   endContacts()
-  record.duration = Math.min(12, now())
+  record.duration = Math.min(record.duration, now())
   record.edit.b = record.duration
   playing = false
   stopSound()
@@ -363,7 +412,7 @@ function finish(open) {
 }
 function duration() {
   return page === 'listen'
-    ? 12
+    ? record.duration
     : page === 'review'
       ? record.duration
       : loop
@@ -379,10 +428,10 @@ function review(r) {
   record = r
   events = r.data
   ui.innerHTML =
-    header('发现你的感知', btn('编辑轨迹', 'editView()')) +
-    `<div class="clips">${collection()
+    header('发现你的感知', btn('查看档案', 'archive()') + btn('编辑轨迹', 'editView()')) +
+    `<div class="clips"><small>${db ? '已归档' : '本次临时记录'} · ${new Date(r.id).toLocaleString()}</small>${collection()
       .map((x) =>
-        btn(clips[x.clip], 'review(history[' + history.indexOf(x) + '])', x === r ? 'active' : ''),
+        btn(clipTitle(x), 'review(history[' + history.indexOf(x) + '])', x === r ? 'active' : ''),
       )
       .join('')}</div>
     <div class="dock"><div class="row">${findings(r)
@@ -473,7 +522,7 @@ function input(id, op, x, y, src = 0, value = 0, meta = null) {
   )
     return
   if (page==='trial' && candidate?.version===2 && op==='down' && touchPreview) refreshTouchTrial()
-  let t = page === 'listen' ? Math.min(12, now()) : audio.currentTime - origin
+  let t = page === 'listen' ? Math.min(record.duration, now()) : audio.currentTime - origin
   let c = contacts.get(id)
   if (op === 'down') {
     if (c) return
@@ -978,11 +1027,11 @@ function del(i) {
   archive(activeTab)
 }
 function compare(i) {
-  let arr = history.filter((r) => r.clip === history[i].clip)
+  let arr = history.filter((r) => r.type === "sense" && r.clip === history[i].clip && r.track?.title === history[i].track?.title)
   if (arr.length < 2) return toast('再次感知同一段后即可比较')
   popup(
     '<h2>' +
-      clips[history[i].clip] +
+      clipTitle(history[i]) +
       '</h2>' +
       arr
         .map(
@@ -1314,7 +1363,7 @@ function backdrop(t) {
     let dy = impulse + y + H * 0.014 * Math.sin((x / W) * 10 - t * 0.85)
     ctx.drawImage(art, (x / W) * art.width, 0, (3 * art.width) / W, art.height, x, dy, 3, H)
   }
-  ctx.globalAlpha = 0.45
+  ctx.globalAlpha = 0.62
   ctx.filter = 'blur(12px)'
   ctx.drawImage(art, 0, y, W, H)
   ctx.restore()
@@ -1412,12 +1461,19 @@ function drawField(t) {
     if (p.x > W) p.x = 0
     if (p.y < 0) p.y = H
     if (p.y > H) p.y = 0
-    ctx.globalAlpha = listening ? 0.29 : 0.64
-    ctx.fillRect(p.x, p.y, p.r, p.r)
+    ctx.globalAlpha = active.length ? 0.92 : listening ? 0.52 : 0.68
+    const size = p.r * (active.length ? 1.65 : 1.15)
+    ctx.fillRect(p.x, p.y, size, size)
   }
   ctx.globalAlpha = 1
 }
 function pathsView(g, list, w, h, edit, age) {
+  const preview = w <= 240 && h <= 104
+  if (preview) {
+    g.save()
+    g.shadowBlur = 5
+    g.shadowColor = '#67dbff'
+  }
   let prev = {}
   g.lineCap = 'round'
   for (let e of list) {
@@ -1437,10 +1493,10 @@ function pathsView(g, list, w, h, edit, age) {
       !p
     ) {
       g.beginPath()
-      g.arc(x, y, e.kind === 0 ? 5 : 2, 0, 7)
+      g.arc(x, y, preview ? (e.kind === 0 ? 8 : 4) : e.kind === 0 ? 5 : 2, 0, 7)
       g.fill()
     } else if (e.op !== 'up' && e.action !== 'end') {
-      g.lineWidth = edit?.style === 2 ? 1 + Math.min(8, e.speed / 140) : 2
+      g.lineWidth = preview ? 4 : edit?.style === 2 ? 1 + Math.min(8, e.speed / 140) : 2
       g.beginPath()
       g.moveTo(p.x * w, p.y * h)
       g.lineTo(x, y)
@@ -1449,6 +1505,7 @@ function pathsView(g, list, w, h, edit, age) {
     prev[e.id] = e
   }
   g.globalAlpha = 1
+  if (preview) g.restore()
 }
 let quality = 1,
   previousFrame = 0,
@@ -1498,7 +1555,7 @@ function frame(t) {
   if (page === 'listen' && playing && !gap) {
     for (let c of contacts.values())
       if (!c.src && !c.pinch && c.path < 14 / recognition && !c.held && now() - c.start >= 0.36) hold(c)
-    if (now() >= 12) advance()
+    if (now() >= record.duration) advance()
   }
   if (page === 'trial' || page === 'create') {
     for (let c of [...contacts.values()])
